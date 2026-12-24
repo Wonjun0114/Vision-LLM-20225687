@@ -255,4 +255,29 @@ while True:
             cv2.circle(frame, tracked_center, ERASE_THICKNESS // 2, (0, 0, 255), 2)
             prev_point = tracked_center
 
-        elif
+        elif finger_count == 5:
+            mode = "CLEAR ALL"
+            canvas[:] = 0
+            prev_point = None
+        else:
+            prev_point = None
+    else:
+        prev_point = None
+
+    # 8) 캔버스 오버레이 합성 (1280x720)
+    non_zero = np.any(canvas != 0, axis=2)
+    frame[non_zero] = canvas[non_zero]
+
+    # 9) 상태 정보 오버레이
+    hold_text = "HOLDING" if is_holding else "NOT HOLDING"
+    hold_color = (0, 255, 0) if is_holding else (0, 0, 255)
+
+    cv2.putText(frame, f"Mode: {mode}", (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 255), 2)
+    cv2.putText(frame, f"Ball: {hold_text} | Fingers: {finger_count}", (20, 80), cv2.FONT_HERSHEY_SIMPLEX, 0.8, hold_color, 2)
+    cv2.putText(frame, "[2:Draw | 3:Erase | 5:Clear | q:Quit]", (20, h - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (220, 220, 220), 2)
+
+    cv2.imshow("Air Canvas Project", frame)
+
+hand_detector.close()
+cap.release()
+cv2.destroyAllWindows()
