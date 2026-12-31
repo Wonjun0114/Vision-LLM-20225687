@@ -15,12 +15,37 @@ TEMP_IMAGE_PATH = os.path.join(OUTPUT_DIR, "vision_output_temp.jpg")
 OUTPUT_JSON_PATH = os.path.join(OUTPUT_DIR, "vision_data.json")
 TEMP_JSON_PATH = os.path.join(OUTPUT_DIR, "vision_data_tmp.json")
 
-CAMERA_INDEX = 0
+# CSI 카메라 설정
+SENSOR_ID = 0             # 안 열리면 1로 변경
+CAPTURE_WIDTH = 1280
+CAPTURE_HEIGHT = 720
+FRAMERATE = 30
+FLIP_METHOD = 0           # 화면이 뒤집혀 나오면 2로 변경
+
+# 객체 탐지 및 이벤트 설정
 TARGET_CLASSES = {"book", "cell phone"}  # COCO 기본 클래스
 HOLD_SECONDS = 2.0        # 정지 유지 시간 (초)
 MOVE_THRESHOLD = 45.0     # 정지 판정 허용 이동 거리 (픽셀)
 COOLDOWN_SECONDS = 6.0    # 연속 트리거 방지 쿨다운 (초)
 ROI_PADDING = 15          # 글자가 잘리지 않도록 여백 추가 (픽셀)
+
+
+def gstreamer_pipeline(
+    sensor_id=0,
+    width=1280,
+    height=720,
+    framerate=30,
+    flip_method=0,
+):
+    return (
+        f"nvarguscamerasrc sensor-id={sensor_id} ! "
+        f"video/x-raw(memory:NVMM), width=(int){width}, height=(int){height}, "
+        f"format=(string)NV12, framerate=(fraction){framerate}/1 ! "
+        f"nvvidconv flip-method={flip_method} ! "
+        f"video/x-raw, width=(int){width}, height=(int){height}, format=(string)BGRx ! "
+        f"videoconvert ! "
+        f"video/x-raw, format=(string)BGR ! appsink drop=true"
+    )
 
 
 def save_atomic_capture(frame, obj_info):
@@ -39,7 +64,7 @@ def save_atomic_capture(frame, obj_info):
         print("[Vision] ROI 이미지 추출 실패")
         return False
 
-    # 1. JSON 먼저 저장 (Agent가 이미지 변경을 감지할 때 JSON이 이미 준비되어 있도록)
+    # 1. JSON 먼저 저장
     vision_dict = {
         "timestamp": time.time(),
         "image_width": width,
@@ -68,13 +93,21 @@ def save_atomic_capture(frame, obj_info):
 def main():
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     yolo = YOLO(YOLO_MODEL_PATH)
-    cap = cv2.VideoCapture(CAMERA_INDEX)
+
+    pipeline = gstreamer_pipeline(
+        sensor_id=SENSOR_ID,
+        width=CAPTURE_WIDTH,
+        height=CAPTURE_HEIGHT,
+        framerate=FRAMERATE,
+        flip_method=FLIP_METHOD,
+    )
+    cap = cv2.VideoCapture(pipeline, cv2.CAP_GSTREAMER)
 
     if not cap.isOpened():
-        print("[Vision] 카메라를 열 수 없습니다.")
+        print("[Vision] CSI 카메라를 열 수 없습니다. SENSOR_ID 또는 nvargus-daemon 상태를 확인하세요.")
         return
 
-    print("=== Vision Worker 시작 ===")
+    print("=== Vision Worker 시작 (CSI GStreamer) ===")
     print("책(book)이나 스마트폰(cell phone)을 2초간 고정하면 자동 번역됩니다.")
     print("단축키 | l: 수동 즉시 캡처 | q: 종료")
 
@@ -138,7 +171,6 @@ def main():
             else:
                 dist = math.hypot(cx - anchor_center[0], cy - anchor_center[1])
                 if dist > MOVE_THRESHOLD:
-                    # 움직였으면 타이머 리셋
                     anchor_center = (cx, cy)
                     hold_start_time = now
                     triggered_for_hold = False
